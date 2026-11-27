@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ClipSummary } from "./contracts";
-import { clampEpoch, getNextClip, resolveEpochToClip } from "./playback";
+import { clampEpoch, resolveEpochToClip } from "./playback";
 
 const clips: ClipSummary[] = [
   {
@@ -11,8 +11,6 @@ const clips: ClipSummary[] = [
     durationSeconds: 60,
     sizeBytes: 1,
     streamUrl: "/a",
-    prefixOffsetSeconds: 0,
-    timestampOffsetSeconds: 0,
   },
   {
     id: "b.mp4",
@@ -22,8 +20,6 @@ const clips: ClipSummary[] = [
     durationSeconds: 60,
     sizeBytes: 1,
     streamUrl: "/b",
-    prefixOffsetSeconds: 80,
-    timestampOffsetSeconds: 80,
   },
 ];
 
@@ -46,9 +42,7 @@ describe("playback mapping", () => {
     expect(resolveEpochToClip([], 1200)).toBeNull();
   });
 
-  it("walks to the next clip and clamps time ranges", () => {
-    expect(getNextClip(clips, "a.mp4")).toBe(clips[1]);
-    expect(getNextClip(clips, "b.mp4")).toBeNull();
+  it("clamps time ranges", () => {
     expect(clampEpoch(900, 1000, 1060)).toBe(1000);
     expect(clampEpoch(1100, 1000, 1060)).toBe(1059);
   });

@@ -17,6 +17,7 @@ import { api, getErrorMessage } from "../api/client";
 
 type AppPhase = "loading" | "empty" | "ready" | "error";
 type ResourcePhase = "idle" | "loading" | "ready" | "error";
+type LoadMode = "initial" | "refresh";
 
 interface PendingPlayback {
   epoch: number;
@@ -76,15 +77,10 @@ export function useWorkspace(): WorkspaceState {
   const hourRequestRef = useRef(0);
   const pendingPlaybackRef = useRef<PendingPlayback | null>(null);
   const selectedHourRef = useRef<string | null>(null);
-  const settingsRef = useRef<SettingsResponse | null>(null);
 
   useEffect(() => {
     selectedHourRef.current = selectedHourId;
   }, [selectedHourId]);
-
-  useEffect(() => {
-    settingsRef.current = settings;
-  }, [settings]);
 
   const issuePlayback = useCallback((epoch: number, autoplay: boolean) => {
     playbackNonceRef.current += 1;
@@ -95,48 +91,56 @@ export function useWorkspace(): WorkspaceState {
     });
   }, []);
 
-  const loadLibrary = useCallback(async (signal?: AbortSignal) => {
-    setAppPhase("loading");
-    setFatalError(null);
-
-    try {
-      const nextSettings = await api.getSettings(signal);
-      setSettings(nextSettings);
-
-      if (!nextSettings.selectedPath) {
-        setLibrary(null);
-        setSelectedDeviceId(null);
-        setDeviceHours(null);
-        setSelectedHourId(null);
-        setHourDetail(null);
-        setAppPhase("empty");
-        return;
+  const loadLibrary = useCallback(
+    async (mode: LoadMode, signal?: AbortSignal) => {
+      if (mode === "initial") {
+        setAppPhase("loading");
       }
+      setFatalError(null);
 
-      const nextLibrary = await api.getLibrary(signal);
-      setLibrary(nextLibrary);
-      setAppPhase("ready");
-      setSelectedDeviceId((current) => {
-        if (
-          current &&
-          nextLibrary.devices.some((device) => device.id === current)
-        ) {
-          return current;
+      try {
+        const nextSettings = await api.getSettings(signal);
+        setSettings(nextSettings);
+
+        if (!nextSettings.selectedPath) {
+          setLibrary(null);
+          setSelectedDeviceId(null);
+          setDeviceHours(null);
+          setSelectedHourId(null);
+          setHourDetail(null);
+          setAppPhase("empty");
+          return;
         }
-        return nextLibrary.devices[0]?.id ?? null;
-      });
-    } catch (error) {
-      if (error instanceof DOMException && error.name === "AbortError") {
-        return;
+
+        const nextLibrary = await api.getLibrary(signal);
+        setLibrary(nextLibrary);
+        setAppPhase("ready");
+        setSelectedDeviceId((current) => {
+          if (
+            current &&
+            nextLibrary.devices.some((device) => device.id === current)
+          ) {
+            return current;
+          }
+          return nextLibrary.devices[0]?.id ?? null;
+        });
+      } catch (error) {
+        if (error instanceof DOMException && error.name === "AbortError") {
+          return;
+        }
+        setFatalError(getErrorMessage(error));
+        if (mode === "initial") {
+          setAppPhase("error");
+        }
+        throw error;
       }
-      setFatalError(getErrorMessage(error));
-      setAppPhase("error");
-    }
-  }, []);
+    },
+    [],
+  );
 
   useEffect(() => {
     const controller = new AbortController();
-    void loadLibrary(controller.signal);
+    void loadLibrary("initial", controller.signal).catch(() => undefined);
     return () => controller.abort();
   }, [loadLibrary]);
 
@@ -234,37 +238,32 @@ export function useWorkspace(): WorkspaceState {
   ]);
 
   const bootstrap = useCallback(async () => {
-    await loadLibrary();
+    try {
+      await loadLibrary("initial");
+    } catch {
+      // The error state is exposed through the hook.
+    }
   }, [loadLibrary]);
 
   const setLibraryPath = useCallback(
     async (libraryPath: string) => {
-      setAppPhase("loading");
+      const nextLibrary = await api.setLibraryPath(libraryPath);
+      const nextSettings = await api.getSettings();
+      setSettings(nextSettings);
+      setLibrary(nextLibrary);
       setFatalError(null);
-      try {
-        const nextLibrary = await api.setLibraryPath(libraryPath);
-        const nextSettings = await api.getSettings();
-        setSettings(nextSettings);
-        setLibrary(nextLibrary);
-        setSelectedDeviceId((current) => {
-          if (
-            current &&
-            nextLibrary.devices.some((device) => device.id === current)
-          ) {
-            return current;
-          }
-          return nextLibrary.devices[0]?.id ?? null;
-        });
-        setSelectedHourId(null);
-        setHourDetail(null);
-        setAppPhase("ready");
-      } catch (error) {
-        setFatalError(getErrorMessage(error));
-        setAppPhase(
-          settingsRef.current?.selectedPath ? "ready" : "empty",
-        );
-        throw error;
-      }
+      setSelectedDeviceId((current) => {
+        if (
+          current &&
+          nextLibrary.devices.some((device) => device.id === current)
+        ) {
+          return current;
+        }
+        return nextLibrary.devices[0]?.id ?? null;
+      });
+      setSelectedHourId(null);
+      setHourDetail(null);
+      setAppPhase("ready");
     },
     [],
   );
@@ -293,7 +292,7 @@ export function useWorkspace(): WorkspaceState {
   }, []);
 
   const reloadLibrary = useCallback(async () => {
-    await loadLibrary();
+    await loadLibrary("refresh");
   }, [loadLibrary]);
 
   const jumpToEpoch = useCallback(

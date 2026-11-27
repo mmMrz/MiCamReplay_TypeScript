@@ -12,15 +12,11 @@ describe("library file names", () => {
     expect(isHourDirectoryName("2026091500")).toBe(true);
     expect(isHourDirectoryName("2026131500")).toBe(false);
 
-    const parsed = parseRecordingFileName(
-      "00M50S_1789401650.mp4",
-      1789401600,
-    );
+    const parsed = parseRecordingFileName("00M50S_1789401650.mp4");
     expect(parsed).toMatchObject({
       minute: 0,
       second: 50,
       prefixOffsetSeconds: 50,
-      timestampOffsetSeconds: 50,
       startEpoch: 1789401650,
     });
 
@@ -35,11 +31,11 @@ describe("library file names", () => {
 
   it("rejects malformed or out-of-range recording names", () => {
     expect(
-      parseRecordingFileName("60M00S_1789401600.mp4", 1789401600),
+      parseRecordingFileName("60M00S_1789401600.mp4"),
     ).toBeNull();
     expect(
-      parseRecordingFileName("00M60S_1789401600.mp4", 1789401600),
+      parseRecordingFileName("00M60S_1789401600.mp4"),
     ).toBeNull();
-    expect(parseRecordingFileName("recording.mp4", 1789401600)).toBeNull();
+    expect(parseRecordingFileName("recording.mp4")).toBeNull();
   });
 });

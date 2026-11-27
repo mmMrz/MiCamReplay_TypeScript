@@ -7,7 +7,7 @@ import type {
   SettingsResponse,
 } from "../../shared/contracts";
 
-export class ApiClientError extends Error {
+class ApiClientError extends Error {
   readonly status: number;
   readonly code: string;
   readonly details?: string;

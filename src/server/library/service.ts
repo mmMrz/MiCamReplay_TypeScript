@@ -18,6 +18,8 @@ import {
 import { parseHourId } from "../../shared/time";
 import { AppError, toErrorDetails } from "../errors";
 
+const LOCATION_CACHE_TTL_MS = 60_000;
+
 interface RawDeviceDirectory {
   name: string;
   fullPath: string;
@@ -27,6 +29,19 @@ interface LibraryLocation {
   selectedPath: string;
   resolvedLibraryPath: string;
   deviceDirectories: RawDeviceDirectory[];
+}
+
+interface CachedLibraryLocation {
+  key: string;
+  location: LibraryLocation;
+  expiresAt: number;
+}
+
+interface MediaFileInfo {
+  filePath: string;
+  fileName: string;
+  sizeBytes: number;
+  lastModified: string;
 }
 
 async function isDirectory(candidatePath: string): Promise<boolean> {
@@ -68,25 +83,23 @@ async function discoverDeviceDirectories(
   libraryPath: string,
 ): Promise<RawDeviceDirectory[]> {
   const children = await listChildDirectories(libraryPath);
-  const containsHours = children.some((child) =>
-    isHourDirectoryName(child.name),
-  );
-  const candidates = containsHours
-    ? [
-        {
-          name: path.basename(libraryPath),
-          fullPath: libraryPath,
-        },
-      ]
-    : children.filter((child) => isMacDirectoryName(child.name));
-  const validatedDevices: RawDeviceDirectory[] = [];
+  if (children.some((child) => isHourDirectoryName(child.name))) {
+    return [
+      {
+        name: path.basename(libraryPath),
+        fullPath: libraryPath,
+      },
+    ];
+  }
 
-  for (const device of candidates) {
+  const validatedDevices: RawDeviceDirectory[] = [];
+  for (const device of children.filter((child) =>
+    isMacDirectoryName(child.name),
+  )) {
     if (await hasHourDirectories(device.fullPath)) {
       validatedDevices.push(device);
     }
   }
-
   return validatedDevices;
 }
 
@@ -103,11 +116,9 @@ async function resolveLibraryLocation(
   }
 
   const nestedLibraryPath = path.join(selectedPath, "xiaomi_camera_videos");
-  const candidateRoots: string[] = [];
-  if (await isDirectory(nestedLibraryPath)) {
-    candidateRoots.push(nestedLibraryPath);
-  }
-  candidateRoots.push(selectedPath);
+  const candidateRoots = (await isDirectory(nestedLibraryPath))
+    ? [nestedLibraryPath, selectedPath]
+    : [selectedPath];
 
   for (const candidateRoot of candidateRoots) {
     const deviceDirectories =
@@ -159,23 +170,25 @@ function createStreamUrl(
 }
 
 export class LibraryService {
-  async discover(selectedPath: string): Promise<LibraryResponse> {
-    const location = await resolveLibraryLocation(selectedPath);
-    const devices: CameraDeviceSummary[] = [];
+  private locationCache: CachedLibraryLocation | null = null;
 
-    for (const device of location.deviceDirectories) {
-      const hours = await getHourDirectories(device.fullPath);
-      if (hours.length === 0) {
-        continue;
-      }
-      devices.push({
-        id: device.name,
-        name: device.name,
-        hourCount: hours.length,
-        firstHourId: hours[0]?.id ?? null,
-        lastHourId: hours.at(-1)?.id ?? null,
-      });
-    }
+  async discover(selectedPath: string): Promise<LibraryResponse> {
+    const location = await this.getLocation(selectedPath, true);
+    const devices = (
+      await Promise.all(
+        location.deviceDirectories.map(async (device) => {
+          const hours = await getHourDirectories(device.fullPath);
+          if (hours.length === 0) {
+            return null;
+          }
+          return {
+            id: device.name,
+            name: device.name,
+            hourCount: hours.length,
+          } satisfies CameraDeviceSummary;
+        }),
+      )
+    ).filter((device): device is CameraDeviceSummary => device !== null);
 
     return {
       selectedPath: location.selectedPath,
@@ -184,19 +197,11 @@ export class LibraryService {
     };
   }
 
-  async getDeviceHours(selectedPath: string, deviceId: string): Promise<DeviceHoursResponse> {
-    const location = await resolveLibraryLocation(selectedPath);
-    const device = location.deviceDirectories.find(
-      (candidate) => candidate.name === deviceId,
-    );
-    if (!device) {
-      throw new AppError(
-        404,
-        "DEVICE_NOT_FOUND",
-        "没有找到这台摄像头。",
-      );
-    }
-
+  async getDeviceHours(
+    selectedPath: string,
+    deviceId: string,
+  ): Promise<DeviceHoursResponse> {
+    const device = await this.getDevice(selectedPath, deviceId);
     return {
       deviceId: device.name,
       deviceName: device.name,
@@ -214,18 +219,7 @@ export class LibraryService {
       throw new AppError(400, "HOUR_INVALID", "录像小时格式不正确。");
     }
 
-    const location = await resolveLibraryLocation(selectedPath);
-    const device = location.deviceDirectories.find(
-      (candidate) => candidate.name === deviceId,
-    );
-    if (!device) {
-      throw new AppError(
-        404,
-        "DEVICE_NOT_FOUND",
-        "没有找到这台摄像头。",
-      );
-    }
-
+    const device = await this.getDevice(selectedPath, deviceId);
     const hourPath = path.join(device.fullPath, hourId);
     if (!(await isDirectory(hourPath))) {
       throw new AppError(404, "HOUR_NOT_FOUND", "没有找到这一小时的录像。");
@@ -241,7 +235,7 @@ export class LibraryService {
         continue;
       }
 
-      const parsed = parseRecordingFileName(file.name, hourStartEpoch);
+      const parsed = parseRecordingFileName(file.name);
       if (!parsed) {
         invalidFiles.push(file.name);
         continue;
@@ -287,47 +281,83 @@ export class LibraryService {
     deviceId: string,
     hourId: string,
     fileName: string,
-  ): Promise<{ filePath: string; fileName: string }> {
-    const hourStartEpoch = parseHourId(hourId);
-    if (hourStartEpoch === null) {
+  ): Promise<MediaFileInfo> {
+    if (parseHourId(hourId) === null) {
       throw new AppError(400, "HOUR_INVALID", "录像小时格式不正确。");
     }
-    if (!parseRecordingFileName(fileName, hourStartEpoch)) {
+    if (!parseRecordingFileName(fileName)) {
       throw new AppError(400, "FILE_INVALID", "录像文件名格式不正确。");
     }
 
-    const location = await resolveLibraryLocation(selectedPath);
+    const device = await this.getDevice(selectedPath, deviceId);
+    const hourPath = path.join(device.fullPath, hourId);
+    const requestedFilePath = path.resolve(hourPath, fileName);
+    if (path.dirname(requestedFilePath) !== path.resolve(hourPath)) {
+      throw new AppError(400, "PATH_INVALID", "录像路径不合法。");
+    }
+
+    try {
+      const resolvedHourPath = await realpath(hourPath);
+      const resolvedFilePath = await realpath(requestedFilePath);
+      const fileStat = await stat(resolvedFilePath);
+      if (
+        path.dirname(resolvedFilePath) !== resolvedHourPath ||
+        !fileStat.isFile()
+      ) {
+        throw new AppError(400, "PATH_INVALID", "录像路径不合法。");
+      }
+      return {
+        filePath: resolvedFilePath,
+        fileName,
+        sizeBytes: fileStat.size,
+        lastModified: fileStat.mtime.toUTCString(),
+      };
+    } catch (error) {
+      if (error instanceof AppError) {
+        throw error;
+      }
+      throw new AppError(
+        404,
+        "FILE_NOT_FOUND",
+        "录像文件不存在或暂时无法访问。",
+      );
+    }
+  }
+
+  private async getDevice(
+    selectedPath: string,
+    deviceId: string,
+  ): Promise<RawDeviceDirectory> {
+    const location = await this.getLocation(selectedPath);
     const device = location.deviceDirectories.find(
       (candidate) => candidate.name === deviceId,
     );
     if (!device) {
       throw new AppError(404, "DEVICE_NOT_FOUND", "没有找到这台摄像头。");
     }
+    return device;
+  }
 
-    const hourPath = path.join(device.fullPath, hourId);
-    const requestedFilePath = path.resolve(hourPath, fileName);
-    if (path.dirname(requestedFilePath) !== path.resolve(hourPath)) {
-      throw new AppError(400, "PATH_INVALID", "录像路径不合法。");
-    }
-    if (!(await isDirectory(hourPath))) {
-      throw new AppError(404, "HOUR_NOT_FOUND", "没有找到这一小时的录像。");
-    }
-
-    let resolvedHourPath: string;
-    let resolvedFilePath: string;
-    try {
-      resolvedHourPath = await realpath(hourPath);
-      resolvedFilePath = await realpath(requestedFilePath);
-    } catch {
-      throw new AppError(404, "FILE_NOT_FOUND", "录像文件不存在。");
-    }
+  private async getLocation(
+    selectedPath: string,
+    forceRefresh = false,
+  ): Promise<LibraryLocation> {
+    const key = path.resolve(selectedPath.trim());
+    const now = Date.now();
     if (
-      path.dirname(resolvedFilePath) !== resolvedHourPath ||
-      !(await stat(resolvedFilePath)).isFile()
+      !forceRefresh &&
+      this.locationCache?.key === key &&
+      this.locationCache.expiresAt > now
     ) {
-      throw new AppError(400, "PATH_INVALID", "录像路径不合法。");
+      return this.locationCache.location;
     }
 
-    return { filePath: resolvedFilePath, fileName };
+    const location = await resolveLibraryLocation(selectedPath);
+    this.locationCache = {
+      key,
+      location,
+      expiresAt: now + LOCATION_CACHE_TTL_MS,
+    };
+    return location;
   }
 }

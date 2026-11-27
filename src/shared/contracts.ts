@@ -14,8 +14,6 @@ export interface CameraDeviceSummary {
   id: string;
   name: string;
   hourCount: number;
-  firstHourId: string | null;
-  lastHourId: string | null;
 }
 
 export interface LibraryResponse {
@@ -44,8 +42,6 @@ export interface ClipSummary {
   durationSeconds: number;
   sizeBytes: number;
   streamUrl: string;
-  prefixOffsetSeconds: number;
-  timestampOffsetSeconds: number;
 }
 
 export interface HourDetailResponse {
@@ -61,7 +57,6 @@ export interface HourDetailResponse {
 
 export interface SettingsResponse {
   selectedPath: string | null;
-  resolvedLibraryPath: string | null;
   recentPaths: string[];
 }
 

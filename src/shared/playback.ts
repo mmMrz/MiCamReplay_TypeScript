@@ -30,17 +30,6 @@ export function resolveEpochToClip(
   return null;
 }
 
-export function getNextClip(
-  clips: readonly ClipSummary[],
-  currentClipId: string,
-): ClipSummary | null {
-  const index = clips.findIndex((clip) => clip.id === currentClipId);
-  if (index < 0 || index >= clips.length - 1) {
-    return null;
-  }
-  return clips[index + 1] ?? null;
-}
-
 export function clampEpoch(
   epochSeconds: number,
   startEpoch: number,

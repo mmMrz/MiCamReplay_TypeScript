@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   datePartsToEpoch,
-  formatDateTime,
   formatHourId,
   formatTimeInHour,
+  getUtc8Parts,
   parseHourId,
   parseJumpInput,
 } from "./time";
@@ -12,7 +12,14 @@ describe("UTC+8 time helpers", () => {
   it("parses the sample hour and timestamp", () => {
     const hourStart = parseHourId("2026091500");
     expect(hourStart).toBe(1789401600);
-    expect(formatDateTime(1789401650)).toBe("2026-09-15 00:00:50");
+    expect(getUtc8Parts(1789401650)).toMatchObject({
+      year: 2026,
+      month: 9,
+      day: 15,
+      hour: 0,
+      minute: 0,
+      second: 50,
+    });
     expect(formatHourId(1789401650)).toBe("2026091500");
     expect(formatTimeInHour(1789401650, 1789401600)).toBe("00:00:50");
   });

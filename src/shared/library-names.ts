@@ -4,18 +4,17 @@ import {
 } from "./contracts";
 import { parseHourId } from "./time";
 
-export const MAC_DIRECTORY_PATTERN = /^[0-9A-F]{12}$/i;
-export const HOUR_DIRECTORY_PATTERN = /^\d{10}$/;
-export const RECORDING_FILE_PATTERN =
+const MAC_DIRECTORY_PATTERN = /^[0-9A-F]{12}$/i;
+const HOUR_DIRECTORY_PATTERN = /^\d{10}$/;
+const RECORDING_FILE_PATTERN =
   /^(\d{2})M(\d{2})S_(\d+)\.mp4$/i;
 
-export interface ParsedRecordingFile {
+interface ParsedRecordingFile {
   fileName: string;
   minute: number;
   second: number;
   prefixOffsetSeconds: number;
   startEpoch: number;
-  timestampOffsetSeconds: number;
 }
 
 export function isMacDirectoryName(name: string): boolean {
@@ -30,7 +29,6 @@ export function isHourDirectoryName(name: string): boolean {
 
 export function parseRecordingFileName(
   fileName: string,
-  hourStartEpoch: number,
 ): ParsedRecordingFile | null {
   const match = RECORDING_FILE_PATTERN.exec(fileName);
   if (!match) {
@@ -64,7 +62,6 @@ export function parseRecordingFileName(
     second,
     prefixOffsetSeconds,
     startEpoch,
-    timestampOffsetSeconds: startEpoch - hourStartEpoch,
   };
 }
 
@@ -81,7 +78,5 @@ export function recordingFileToClip(
     durationSeconds: NOMINAL_CLIP_DURATION_SECONDS,
     sizeBytes,
     streamUrl,
-    prefixOffsetSeconds: parsed.prefixOffsetSeconds,
-    timestampOffsetSeconds: parsed.timestampOffsetSeconds,
   };
 }

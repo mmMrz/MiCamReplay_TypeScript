@@ -1,6 +1,6 @@
 import { createReadStream } from "node:fs";
-import { stat } from "node:fs/promises";
 import type { FastifyInstance, FastifyReply } from "fastify";
+import packageMetadata from "../../package.json";
 import type {
   ApiErrorBody,
   BrowseResponse,
@@ -12,7 +12,7 @@ import type {
 } from "../shared/contracts";
 import { BrowseService } from "./browse/service";
 import { ConfigStore } from "./config/store";
-import { AppError, toErrorDetails } from "./errors";
+import { AppError } from "./errors";
 import { LibraryService } from "./library/service";
 import { parseByteRange } from "./media/range";
 
@@ -57,26 +57,13 @@ export function registerRoutes(
 
   app.get("/api/health", async () => ({
     ok: true,
-    version: "0.1.0",
+    version: packageMetadata.version,
   }));
 
   app.get("/api/settings", async (): Promise<SettingsResponse> => {
     const config = await configStore.read();
-    let resolvedLibraryPath: string | null = null;
-
-    if (config.selectedPath) {
-      try {
-        resolvedLibraryPath = (
-          await libraryService.discover(config.selectedPath)
-        ).resolvedLibraryPath;
-      } catch {
-        resolvedLibraryPath = null;
-      }
-    }
-
     return {
       selectedPath: config.selectedPath,
-      resolvedLibraryPath,
       recentPaths: config.recentPaths,
     };
   });
@@ -164,19 +151,7 @@ export function registerRoutes(
         request.params.fileName,
       );
 
-      let fileStat;
-      try {
-        fileStat = await stat(media.filePath);
-      } catch (error) {
-        throw new AppError(
-          404,
-          "FILE_NOT_FOUND",
-          "录像文件不存在或暂时无法访问。",
-          toErrorDetails(error),
-        );
-      }
-
-      const size = fileStat.size;
+      const size = media.sizeBytes;
       const parsedRange = parseByteRange(request.headers.range, size);
       if (parsedRange.kind === "invalid") {
         return sendRangeNotSatisfiable(reply, size);
@@ -193,7 +168,7 @@ export function registerRoutes(
         .header("Content-Type", "video/mp4")
         .header("Content-Length", contentLength)
         .header("Cache-Control", "private, max-age=3600")
-        .header("Last-Modified", fileStat.mtime.toUTCString())
+        .header("Last-Modified", media.lastModified)
         .header(
           "Content-Disposition",
           `inline; filename="${media.fileName.replaceAll('"', "")}"`,

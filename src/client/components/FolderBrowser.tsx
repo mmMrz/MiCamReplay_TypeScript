@@ -61,6 +61,7 @@ export function FolderBrowser({
     requestRef.current = controller;
     setIsLoading(true);
     setError(null);
+    setPathValue(candidatePath ?? "");
 
     try {
       const response = await api.browse(candidatePath, controller.signal);
@@ -74,6 +75,12 @@ export function FolderBrowser({
         return;
       }
       setError(getErrorMessage(loadError));
+      try {
+        const roots = await api.browse(undefined, controller.signal);
+        setListing((current) => current ?? roots);
+      } catch {
+        // Keep the path error as the primary message.
+      }
     } finally {
       if (requestRef.current === controller) {
         setIsLoading(false);

@@ -175,6 +175,9 @@ export async function buildApp(
       if (await sendStaticFile(staticRoot, pathname, reply)) {
         return reply;
       }
+      if (path.extname(pathname)) {
+        return reply.code(404).send("Not found");
+      }
 
       const html = await readFile(indexPath);
       return reply

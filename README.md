@@ -171,6 +171,7 @@ src/
 | `npm start` | 启动生产服务 |
 | `npm run typecheck` | 执行 TypeScript 类型检查 |
 | `npm test` | 执行 Vitest 单元测试 |
+| `npm run check` | 依次执行类型检查、单元测试和生产构建 |
 | `npm run e2e` | 使用系统 Chrome 执行 Playwright 测试 |
 
 ## 测试

@@ -63,6 +63,13 @@ test("loads the real archive, plays video, jumps, and scrubs", async ({
       consoleErrors.push(message.text());
     }
   });
+  page.on("response", (response) => {
+    if (response.status() >= 400) {
+      consoleErrors.push(
+        `${response.status()} ${response.request().method()} ${response.url()}`,
+      );
+    }
+  });
 
   await page.goto("/");
   await expect(page.getByText("MiCam Replay")).toBeVisible();

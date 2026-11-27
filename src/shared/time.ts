@@ -1,5 +1,3 @@
-import type { ClipSummary } from "./contracts";
-
 const UTC8_OFFSET_MS = 8 * 60 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
 
@@ -97,10 +95,6 @@ export function formatHourId(epochSeconds: number): string {
   return `${parts.year}${pad(parts.month)}${pad(parts.day)}${pad(parts.hour)}`;
 }
 
-export function getHourStartEpoch(epochSeconds: number): number {
-  return Math.floor(epochSeconds / 3600) * 3600;
-}
-
 export function formatTimeInHour(
   epochSeconds: number,
   hourStartEpoch: number,
@@ -114,11 +108,6 @@ export function formatTimeInHour(
   const seconds = offset % 60;
 
   return `${pad(hours)}:${pad(minutes)}:${pad(seconds)}`;
-}
-
-export function formatDateTime(epochSeconds: number): string {
-  const parts = getUtc8Parts(Math.floor(epochSeconds));
-  return `${parts.year}-${pad(parts.month)}-${pad(parts.day)} ${pad(parts.hour)}:${pad(parts.minute)}:${pad(parts.second)}`;
 }
 
 export function formatDateLabel(epochSeconds: number): string {
@@ -206,8 +195,4 @@ export function parseJumpInput(
     minute: Number(minute),
     second: Number(second),
   });
-}
-
-export function formatClockWithDate(epochSeconds: number): string {
-  return formatDateTime(epochSeconds);
 }

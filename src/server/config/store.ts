@@ -12,6 +12,13 @@ const EMPTY_CONFIG: StoredConfig = {
   recentPaths: [],
 };
 
+function cloneConfig(config: StoredConfig): StoredConfig {
+  return {
+    selectedPath: config.selectedPath,
+    recentPaths: [...config.recentPaths],
+  };
+}
+
 function uniquePaths(paths: readonly string[]): string[] {
   const seen = new Set<string>();
   const result: string[] = [];
@@ -32,7 +39,7 @@ function uniquePaths(paths: readonly string[]): string[] {
   return result.slice(0, 8);
 }
 
-export function getDefaultConfigDirectory(): string {
+function getDefaultConfigDirectory(): string {
   const appData =
     process.env.APPDATA ??
     process.env.XDG_CONFIG_HOME ??
@@ -43,6 +50,7 @@ export function getDefaultConfigDirectory(): string {
 export class ConfigStore {
   private activeDirectory: string;
   private readonly fallbackDirectory: string;
+  private cachedConfig: StoredConfig | null = null;
   private writeQueue: Promise<void> = Promise.resolve();
 
   constructor(
@@ -53,14 +61,15 @@ export class ConfigStore {
     this.fallbackDirectory = fallbackDirectory;
   }
 
-  get filePath(): string {
-    return path.join(this.activeDirectory, "config.json");
-  }
-
   async read(): Promise<StoredConfig> {
+    if (this.cachedConfig) {
+      return cloneConfig(this.cachedConfig);
+    }
+
     const preferred = await this.readFromDirectory(this.activeDirectory);
     if (preferred) {
-      return preferred;
+      this.cachedConfig = preferred;
+      return cloneConfig(preferred);
     }
 
     if (
@@ -70,11 +79,13 @@ export class ConfigStore {
       const fallback = await this.readFromDirectory(this.fallbackDirectory);
       if (fallback) {
         this.activeDirectory = this.fallbackDirectory;
-        return fallback;
+        this.cachedConfig = fallback;
+        return cloneConfig(fallback);
       }
     }
 
-    return { ...EMPTY_CONFIG };
+    this.cachedConfig = { ...EMPTY_CONFIG };
+    return cloneConfig(this.cachedConfig);
   }
 
   private async readFromDirectory(
@@ -144,6 +155,7 @@ export class ConfigStore {
     };
 
     await this.write(next);
+    this.cachedConfig = next;
     return next;
   }
 

@@ -62,7 +62,8 @@ describe("LibraryService", () => {
       Buffer.from("broken"),
     );
 
-    const response = await new LibraryService().getHourDetail(
+    const service = new LibraryService();
+    const response = await service.getHourDetail(
       root,
       "78DF72155FC9",
       "2026091500",
@@ -70,5 +71,13 @@ describe("LibraryService", () => {
     expect(response.clips).toHaveLength(1);
     expect(response.clips[0]?.fileName).toBe("00M50S_1789401650.mp4");
     expect(response.invalidFiles).toEqual(["broken.mp4"]);
+
+    const media = await service.getMediaPath(
+      root,
+      "78DF72155FC9",
+      "2026091500",
+      "00M50S_1789401650.mp4",
+    );
+    expect(media.sizeBytes).toBe(Buffer.byteLength("fake-mp4"));
   });
 });

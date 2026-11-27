@@ -18,7 +18,7 @@ export default defineConfig({
     video: "off",
   },
   webServer: {
-    command: "npm start",
+    command: "npm run build && npm start",
     url: "http://127.0.0.1:4173/api/health",
     reuseExistingServer: true,
     timeout: 60_000,

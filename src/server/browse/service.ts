@@ -88,8 +88,10 @@ function hasAnyLibrarySuggestion(names: readonly string[]): boolean {
 }
 
 export class BrowseService {
+  private rootsPromise: Promise<BrowseRoot[]> | null = null;
+
   async browse(inputPath?: string): Promise<BrowseResponse> {
-    const roots = await listRoots();
+    const roots = await this.getRoots();
     if (!inputPath?.trim()) {
       return {
         path: null,
@@ -151,5 +153,10 @@ export class BrowseService {
         toErrorDetails(error),
       );
     }
+  }
+
+  private getRoots(): Promise<BrowseRoot[]> {
+    this.rootsPromise ??= listRoots();
+    return this.rootsPromise;
   }
 }

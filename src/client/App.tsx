@@ -2,13 +2,9 @@ import {
   AlertCircle,
   AlertTriangle,
   CalendarDays,
-  Clock3,
-  Database,
   FolderOpen,
   FolderSearch,
   HardDrive,
-  ListVideo,
-  LoaderCircle,
   MonitorPlay,
   RefreshCw,
   ShieldCheck,
@@ -22,15 +18,14 @@ import {
 import type { HourSummary } from "../shared/contracts";
 import { resolveEpochToClip } from "../shared/playback";
 import {
-  formatBytes,
   formatDateLabel,
-  formatDuration,
   formatHourRange,
   formatHourId,
   formatTimeInHour,
 } from "../shared/time";
 import { ArchivePlayer } from "./components/ArchivePlayer";
 import { FolderBrowser } from "./components/FolderBrowser";
+import { HourOverview } from "./components/HourOverview";
 import { IconButton } from "./components/IconButton";
 import { Sidebar } from "./components/Sidebar";
 import { TimeJumpControl } from "./components/TimeJumpControl";
@@ -38,59 +33,11 @@ import {
   ToastViewport,
   useToasts,
 } from "./components/ToastViewport";
+import {
+  WorkspaceError,
+  WorkspaceLoading,
+} from "./components/WorkspaceFeedback";
 import { useWorkspace } from "./hooks/useWorkspace";
-
-function HourLoadingState({ label }: { label: string }) {
-  return (
-    <div className="content-state" aria-live="polite">
-      <LoaderCircle className="spin" size={25} aria-hidden="true" />
-      <strong>{label}</strong>
-      <span>只读取当前需要的目录层级</span>
-    </div>
-  );
-}
-
-function HourErrorState({
-  message,
-  onRetry,
-}: {
-  message: string;
-  onRetry: () => void;
-}) {
-  return (
-    <div className="content-state content-state--error" role="alert">
-      <WifiErrorIcon />
-      <strong>无法读取这一小时的录像</strong>
-      <span>{message}</span>
-      <button
-        type="button"
-        className="button button--accent button--compact"
-        onClick={onRetry}
-      >
-        <RefreshCw size={15} aria-hidden="true" />
-        重试
-      </button>
-    </div>
-  );
-}
-
-function WifiErrorIcon() {
-  return <AlertCircle size={26} aria-hidden="true" />;
-}
-
-function countGaps(
-  clips: ReadonlyArray<{ startEpoch: number; endEpoch: number }>,
-): number {
-  let gaps = 0;
-  for (let index = 1; index < clips.length; index += 1) {
-    const previous = clips[index - 1];
-    const current = clips[index];
-    if (previous && current && current.startEpoch > previous.endEpoch) {
-      gaps += 1;
-    }
-  }
-  return gaps;
-}
 
 export default function App() {
   const workspace = useWorkspace();
@@ -195,6 +142,11 @@ export default function App() {
       await workspace.reloadLibrary();
       workspace.refreshHour(currentPositionRef.current);
       showToast("录像目录已刷新。", "success");
+    } catch (error) {
+      showToast(
+        error instanceof Error ? error.message : "刷新录像目录失败。",
+        "error",
+      );
     } finally {
       setIsRefreshing(false);
     }
@@ -211,11 +163,6 @@ export default function App() {
   };
 
   const detail = workspace.hourDetail;
-  const gapCount = detail ? countGaps(detail.clips) : 0;
-  const recordedSeconds = detail
-    ? detail.clips.reduce((sum, clip) => sum + clip.durationSeconds, 0)
-    : 0;
-
   return (
     <div className="app-shell">
       <Sidebar
@@ -235,7 +182,7 @@ export default function App() {
 
       <main className="workspace">
         {workspace.appPhase === "loading" ? (
-          <HourLoadingState label="正在载入录像目录" />
+          <WorkspaceLoading label="正在载入录像目录" />
         ) : workspace.appPhase === "empty" ? (
           <section className="welcome-state">
             <div className="welcome-state__symbol">
@@ -295,16 +242,18 @@ export default function App() {
             </div>
           </section>
         ) : workspace.devicePhase === "loading" && !workspace.deviceHours ? (
-          <HourLoadingState label="正在读取摄像头时间目录" />
+          <WorkspaceLoading label="正在读取摄像头时间目录" />
         ) : workspace.devicePhase === "error" ? (
-          <HourErrorState
+          <WorkspaceError
+            title="无法读取摄像头录像"
             message={workspace.deviceError ?? "无法读取摄像头录像。"}
             onRetry={() => void handleRefresh()}
           />
         ) : workspace.hourPhase === "loading" ? (
-          <HourLoadingState label="正在读取这一小时的片段" />
+          <WorkspaceLoading label="正在读取这一小时的片段" />
         ) : workspace.hourPhase === "error" ? (
-          <HourErrorState
+          <WorkspaceError
+            title="无法读取这一小时的录像"
             message={workspace.hourError ?? "无法读取这一小时的录像。"}
             onRetry={() => workspace.refreshHour(currentPositionRef.current)}
           />
@@ -388,36 +337,7 @@ export default function App() {
               </div>
             ) : null}
 
-            <section className="hour-summary" aria-label="当前小时概览">
-              <div className="summary-item">
-                <ListVideo size={18} aria-hidden="true" />
-                <span>
-                  <small>可用片段</small>
-                  <strong>{detail.clips.length} 段</strong>
-                </span>
-              </div>
-              <div className="summary-item">
-                <Clock3 size={18} aria-hidden="true" />
-                <span>
-                  <small>录像时长</small>
-                  <strong>{formatDuration(recordedSeconds)}</strong>
-                </span>
-              </div>
-              <div className="summary-item">
-                <CalendarDays size={18} aria-hidden="true" />
-                <span>
-                  <small>录像空档</small>
-                  <strong>{gapCount} 处</strong>
-                </span>
-              </div>
-              <div className="summary-item">
-                <Database size={18} aria-hidden="true" />
-                <span>
-                  <small>文件体积</small>
-                  <strong>{formatBytes(detail.totalSizeBytes)}</strong>
-                </span>
-              </div>
-            </section>
+            <HourOverview detail={detail} />
 
             <footer className="workspace-footer">
               <span>
